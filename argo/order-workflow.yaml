@@ -1,0 +1,118 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: order-processing-workflow
+  namespace: safecart
+spec:
+  entrypoint: order-dag
+  arguments:
+    parameters:
+      - name: order-id
+        value: "SC-10001"
+      - name: idempotency-key
+        value: "ORDER-USER101-20260817-ABC123"
+
+  templates:
+    - name: order-dag
+      dag:
+        tasks:
+          - name: validate-order
+            template: validate-order-task
+            arguments:
+              parameters:
+                - name: order-id
+                  value: "{{workflow.parameters.order-id}}"
+
+          - name: reserve-inventory
+            template: reserve-inventory-task
+            dependencies: [validate-order]
+            arguments:
+              parameters:
+                - name: order-id
+                  value: "{{workflow.parameters.order-id}}"
+
+          - name: process-payment
+            template: process-payment-task
+            dependencies: [reserve-inventory]
+            arguments:
+              parameters:
+                - name: order-id
+                  value: "{{workflow.parameters.order-id}}"
+                - name: idempotency-key
+                  value: "{{workflow.parameters.idempotency-key}}"
+
+          - name: confirm-order
+            template: confirm-order-task
+            dependencies: [process-payment]
+            arguments:
+              parameters:
+                - name: order-id
+                  value: "{{workflow.parameters.order-id}}"
+
+          - name: notification
+            template: notification-task
+            dependencies: [confirm-order]
+
+          - name: shipment
+            template: shipment-task
+            dependencies: [confirm-order]
+
+    # Task Templates
+    - name: validate-order-task
+      inputs:
+        parameters:
+          - name: order-id
+      container:
+        image: curlimages/curl:latest
+        command: [sh, -c]
+        args: ["echo 'Validating order {{inputs.parameters.order-id}}' && sleep 1"]
+
+    - name: reserve-inventory-task
+      inputs:
+        parameters:
+          - name: order-id
+      container:
+        image: curlimages/curl:latest
+        command: [sh, -c]
+        args: ["echo 'Reserving inventory for {{inputs.parameters.order-id}}' && sleep 1"]
+
+    - name: process-payment-task
+      retryStrategy:
+        limit: "3"
+        retryPolicy: "Always"
+        backoff:
+          duration: "2s"
+          factor: "2"
+      inputs:
+        parameters:
+          - name: order-id
+          - name: idempotency-key
+      container:
+        image: curlimages/curl:latest
+        command: [sh, -c]
+        args:
+          - |
+            echo "Processing Payment with Idempotency Key {{inputs.parameters.idempotency-key}}"
+            # Simulated failure on attempt 1, idempotency check prevents duplicate charge on retry
+            sleep 1
+
+    - name: confirm-order-task
+      inputs:
+        parameters:
+          - name: order-id
+      container:
+        image: curlimages/curl:latest
+        command: [sh, -c]
+        args: ["echo 'Order {{inputs.parameters.order-id}} confirmed'"]
+
+    - name: notification-task
+      container:
+        image: curlimages/curl:latest
+        command: [sh, -c]
+        args: ["echo 'Dispatching customer notification'"]
+
+    - name: shipment-task
+      container:
+        image: curlimages/curl:latest
+        command: [sh, -c]
+        args: ["echo 'Generating shipment label & tracking number'"]

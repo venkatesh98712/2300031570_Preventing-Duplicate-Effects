@@ -1,0 +1,31 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: order-compensation-workflow
+  namespace: safecart
+spec:
+  entrypoint: rollback-dag
+  arguments:
+    parameters:
+      - name: order-id
+        value: "SC-10001"
+  templates:
+    - name: rollback-dag
+      dag:
+        tasks:
+          - name: release-inventory
+            template: release-inventory-task
+          - name: refund-payment
+            template: refund-payment-task
+
+    - name: release-inventory-task
+      container:
+        image: curlimages/curl:latest
+        command: [sh, -c]
+        args: ["echo 'Saga Rollback: Releasing inventory reservation'"]
+
+    - name: refund-payment-task
+      container:
+        image: curlimages/curl:latest
+        command: [sh, -c]
+        args: ["echo 'Saga Rollback: Refunding payment'"]
